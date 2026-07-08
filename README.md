@@ -88,8 +88,13 @@ Implemented operations:
   `~/.chainz.json`)
 - `getSupportedChains` — reads `options.config['chainz-config']` as a JSON
   string (the file's contents, injected by Ignite core — this plugin never
-  reads the file itself); with no config or malformed JSON, returns
-  `{ chains: [] }`. With a valid config, parses the chainz format and
+  reads the file itself). With no config contents or malformed JSON, returns
+  `{ chains: null }` — Ignite reads `null` as "this provider needs
+  configuration" and prompts the user to configure it, distinct from a
+  provider that's set up correctly but genuinely has nothing to report. A
+  well-formed config with no usable chain entries (e.g. an empty `chains`
+  array) returns `{ chains: [] }` instead — that's not a configuration
+  problem. With a valid, non-empty config, parses the chainz format and
   returns `{ chains: [{ chainId, url, label }] }` for each interpolated URL.
 
 ## Permissions

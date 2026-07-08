@@ -83,18 +83,24 @@ function getSupportedChains(options) {
       : '';
 
   if (!configStr) {
-    return ok({ chains: [] });
+    // No config contents at all — the user hasn't pointed this at a real
+    // file yet. null tells Ignite "needs configuration", distinct from a
+    // well-formed config that legitimately has nothing usable.
+    return ok({ chains: null });
   }
 
   let config;
   try {
     config = JSON.parse(configStr);
   } catch {
-    // Malformed JSON — return empty chains, never an error.
-    return ok({ chains: [] });
+    // Malformed JSON also means "fix your configuration" — same signal as
+    // missing contents, never an error response.
+    return ok({ chains: null });
   }
 
   if (!Array.isArray(config.chains)) {
+    // Well-formed JSON, just nothing usable in it — genuinely empty, not a
+    // configuration problem.
     return ok({ chains: [] });
   }
 

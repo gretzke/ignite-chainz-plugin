@@ -178,12 +178,12 @@ for (const plugin of PLUGINS) {
   );
 
   // --- getSupportedChains without config ---
+  // null means "needs configuration" — distinct from an empty array, which
+  // would mean the provider ran fine but has nothing to report.
   const emptyResponse = runOp(plugin.entry, 'getSupportedChains', {});
   assert(
-    emptyResponse.success === true &&
-      Array.isArray(emptyResponse.data?.chains) &&
-      emptyResponse.data.chains.length === 0,
-    `${plugin.name}: getSupportedChains with no config returns empty chains`,
+    emptyResponse.success === true && emptyResponse.data?.chains === null,
+    `${plugin.name}: getSupportedChains with no config returns chains: null`,
     emptyResponse
   );
 
@@ -191,10 +191,8 @@ for (const plugin of PLUGINS) {
     config: { [plugin.configFieldKey]: '   ' },
   });
   assert(
-    emptyKeyResponse.success === true &&
-      Array.isArray(emptyKeyResponse.data?.chains) &&
-      emptyKeyResponse.data.chains.length === 0,
-    `${plugin.name}: getSupportedChains with blank ${plugin.configFieldKey} returns empty chains`,
+    emptyKeyResponse.success === true && emptyKeyResponse.data?.chains === null,
+    `${plugin.name}: getSupportedChains with blank ${plugin.configFieldKey} returns chains: null`,
     emptyKeyResponse
   );
 
@@ -387,15 +385,14 @@ for (const plugin of PLUGINS) {
       chainzChains
     );
 
-    // Test malformed JSON
+    // Test malformed JSON — "fix your configuration", same signal as
+    // missing contents entirely: chains: null, never an error.
     const badJsonResponse = runOp(plugin.entry, 'getSupportedChains', {
       config: { 'chainz-config': '{invalid json}' },
     });
     assert(
-      badJsonResponse.success === true &&
-        Array.isArray(badJsonResponse.data?.chains) &&
-        badJsonResponse.data.chains.length === 0,
-      'chainz: malformed JSON config returns empty chains (never errors)',
+      badJsonResponse.success === true && badJsonResponse.data?.chains === null,
+      'chainz: malformed JSON config returns chains: null (never errors)',
       badJsonResponse
     );
 
@@ -404,11 +401,24 @@ for (const plugin of PLUGINS) {
       config: {},
     });
     assert(
-      noConfigResponse.success === true &&
-        Array.isArray(noConfigResponse.data?.chains) &&
-        noConfigResponse.data.chains.length === 0,
-      'chainz: missing chainz-config returns empty chains',
+      noConfigResponse.success === true && noConfigResponse.data?.chains === null,
+      'chainz: missing chainz-config returns chains: null',
       noConfigResponse
+    );
+
+    // Test well-formed config with zero usable chains — this is genuinely
+    // empty, not a configuration problem, so it must stay chains: [] rather
+    // than null (unlike the missing/malformed cases above).
+    const emptyChainsConfig = JSON.stringify({ chains: [], variables: {} });
+    const emptyChainsResponse = runOp(plugin.entry, 'getSupportedChains', {
+      config: { 'chainz-config': emptyChainsConfig },
+    });
+    assert(
+      emptyChainsResponse.success === true &&
+        Array.isArray(emptyChainsResponse.data?.chains) &&
+        emptyChainsResponse.data.chains.length === 0,
+      'chainz: well-formed config with zero chains returns chains: [] (not null)',
+      emptyChainsResponse
     );
 
     // Verify getInfo configField is a file field (path is non-secret; only
