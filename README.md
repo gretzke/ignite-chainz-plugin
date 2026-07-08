@@ -4,8 +4,10 @@ A third-party [Ignite](https://github.com/gretzke/ignite) RPC-provider plugin
 for [chainz](https://github.com/marktoda/chainz).
 
 The plugin reads a chainz configuration file containing RPC endpoints and API
-keys, then exposes those endpoints as per-chain RPC options in Ignite. It has
-no other side effects: no filesystem writes, no outbound network calls of its
+keys, then exposes each chain's *selected* RPC endpoint as an RPC option in
+Ignite — chainz configs mirror chainlist's full `rpc_urls` lists, so only the
+one URL the user actually picked is reported, not the whole list. It has no
+other side effects: no filesystem writes, no outbound network calls of its
 own — it just parses and interpolates the chainz config format onto Ignite's
 chains UI.
 
@@ -16,8 +18,9 @@ chains UI.
 | chainz config file | `chainz-config` | file | yes | Path to your chainz config, defaulting to `~/.chainz.json`. The PATH itself is plaintext, non-secret config — visible and editable in Configure. Ignite reads the file at that path and provides its CONTENTS to the plugin at invocation time, gated by the same grant dimension as a secret field, since the file contains RPC/API keys. Nothing is stored in Ignite's vault. |
 
 Once the plugin is granted file-access and the path (or its default) points
-at a valid chainz config, endpoints appear for every chain defined in the
-configuration file.
+at a valid chainz config, the selected RPC endpoint appears for every chain
+defined in the configuration file that has an interpolatable, http(s)
+`selected_rpc`.
 
 ## Setup
 
@@ -66,10 +69,15 @@ The chainz config file (`~/.chainz.json`) is expected to have this shape:
 - `chains` — array of chain definitions, each with a positive integer `chain_id`,
   optional `name`, and arrays of `rpc_urls` and a `selected_rpc`.
 - `variables` — object mapping variable names to values; any `${VAR_NAME}` in
-  RPC URLs is interpolated against this map.
-- RPC URLs with unmatched variables are skipped (not passed to Ignite).
-- Only `https://` URLs are exposed (websocket and other schemes are filtered).
-- The `selected_rpc` is listed first with a "(selected)" label suffix.
+  `selected_rpc` is interpolated against this map.
+- Only `selected_rpc` is ever reported to Ignite. `rpc_urls` is read by
+  chainz itself but ignored entirely by this plugin — those entries never
+  reach the plugin-endpoints section, however many there are.
+- If `selected_rpc` has an unmatched `${VAR_NAME}` or isn't an `http://`/
+  `https://` URL, the chain contributes no endpoint at all (it's silently
+  skipped, not an error).
+- The reported entry is labeled with the chain's `name` (or `chain
+  <chain_id>` if `name` is absent).
 
 ## Protocol
 
@@ -93,9 +101,11 @@ Implemented operations:
   configuration" and prompts the user to configure it, distinct from a
   provider that's set up correctly but genuinely has nothing to report. A
   well-formed config with no usable chain entries (e.g. an empty `chains`
-  array) returns `{ chains: [] }` instead — that's not a configuration
-  problem. With a valid, non-empty config, parses the chainz format and
-  returns `{ chains: [{ chainId, url, label }] }` for each interpolated URL.
+  array, or one where every `selected_rpc` fails to interpolate or isn't
+  http(s)) returns `{ chains: [] }` instead — that's not a configuration
+  problem. With a valid config, parses the chainz format and returns
+  `{ chains: [{ chainId, url, label }] }` with one entry per chain whose
+  `selected_rpc` interpolated successfully to an http(s) URL.
 
 ## Permissions
 

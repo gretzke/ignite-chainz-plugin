@@ -30,11 +30,9 @@ const PLUGINS = [
     expectDefault: '~/.chainz.json',
     // chainz URLs are user-supplied and don't all carry a key (e.g. a bare
     // public RPC URL) — the strongest available check is that the
-    // interpolated *selected* URL contains the configured variable value.
-    assertUrls: (chains) => {
-      const selected = chains.find((c) => c.label.includes('(selected)'));
-      return Boolean(selected) && selected.url.includes('KEY123');
-    },
+    // interpolated selected URL (the only URL chainz ever reports) contains
+    // the configured variable value.
+    assertUrls: (chains) => chains.some((c) => c.url.includes('KEY123')),
   },
 ];
 
@@ -313,76 +311,28 @@ for (const plugin of PLUGINS) {
     );
 
     const chainzChains = chainzResponse.data?.chains || [];
+
+    // Non-selected rpc_urls are ignored entirely now — the Infura-key
+    // duplicate-scheme entry, the literal rpc.sepolia.org duplicate, the
+    // ws:// entry, and the unmatched-variable entry above are all in
+    // rpc_urls (never selected_rpc), so none of them can survive regardless
+    // of dedup/scheme/interpolation status. Only the interpolated
+    // selected_rpc should come through. A regression that starts emitting
+    // any non-selected rpc_urls entry changes this count.
     assert(
-      chainzChains.length > 0,
-      'chainz: getSupportedChains returns non-empty chain list',
+      chainzChains.length === 1,
+      'chainz: exactly one chain entry (the interpolated selected_rpc) survives for Sepolia',
       chainzChains
     );
 
-    // Selected RPC should be first with "(selected)" label
     const selectedChain = chainzChains[0];
     assert(
       selectedChain &&
-        selectedChain.label === 'Sepolia (selected)' &&
-        selectedChain.url.includes('KEY123'),
-      'chainz: selected RPC appears first with "(selected)" label and interpolated key',
+        selectedChain.label === 'Sepolia' &&
+        selectedChain.url.includes('KEY123') &&
+        selectedChain.chainId === 11155111,
+      'chainz: the surviving entry is the interpolated selected RPC labeled with the bare chain name (no "(selected)" suffix)',
       selectedChain
-    );
-
-    // rpc.sepolia.org should appear exactly once (deduped)
-    const sepoliaUrlCount = chainzChains.filter((c) =>
-      c.url.includes('rpc.sepolia.org')
-    ).length;
-    assert(
-      sepoliaUrlCount === 1,
-      'chainz: rpc.sepolia.org appears exactly once (deduped)',
-      { sepoliaUrlCount, chains: chainzChains }
-    );
-
-    // No ws:// URLs
-    const wsUrl = chainzChains.find((c) => c.url.startsWith('ws://'));
-    assert(
-      !wsUrl,
-      'chainz: no websocket URLs are included',
-      wsUrl
-    );
-
-    // No URLs with unmatched variables. Checking for a literal '${' is not
-    // enough — the historical bug coerced a null replacer return value into
-    // the *string* "null" via String.prototype.replace, silently emitting
-    // "https://x.example/null" instead of skipping the URL. Assert the
-    // unmatched-variable URL is absent entirely: neither its synthetic host
-    // (x.example) nor a null-coercion artifact may appear in any URL.
-    const unmatchedHostUrl = chainzChains.find((c) => c.url.includes('x.example'));
-    assert(
-      !unmatchedHostUrl,
-      'chainz: URLs with unmatched variables are skipped entirely (x.example host absent)',
-      unmatchedHostUrl
-    );
-    const nullCoercedUrl = chainzChains.find((c) => c.url.includes('null'));
-    assert(
-      !nullCoercedUrl,
-      'chainz: no URL contains a null-coerced placeholder',
-      nullCoercedUrl
-    );
-
-    // Exact entry count for the Sepolia chain: selected (interpolated KEY123)
-    // + rpc.sepolia.org, with the Infura-key duplicate, literal duplicate,
-    // ws:// URL, and unmatched-variable URL all skipped. A skipped-URL
-    // regression (e.g. the null-coercion bug re-emitting the MISSING_VAR
-    // URL) changes this count.
-    assert(
-      chainzChains.length === 2,
-      'chainz: exactly 2 chain entries survive dedup/https/variable filtering for Sepolia',
-      chainzChains
-    );
-
-    // All chainIds should be 11155111
-    const allSepoliaId = chainzChains.every((c) => c.chainId === 11155111);
-    assert(
-      allSepoliaId,
-      'chainz: all chain entries have chainId 11155111',
-      chainzChains
     );
 
     // Test malformed JSON — "fix your configuration", same signal as
@@ -419,6 +369,53 @@ for (const plugin of PLUGINS) {
         emptyChainsResponse.data.chains.length === 0,
       'chainz: well-formed config with zero chains returns chains: [] (not null)',
       emptyChainsResponse
+    );
+
+    // Test a chain whose selected_rpc itself is un-interpolatable (an
+    // unmatched ${VAR}): since non-selected rpc_urls are never consulted,
+    // there's nothing else for this chain to fall back to, so it must
+    // contribute nothing — chains: [] (well-formed config, genuinely empty
+    // result), not null. Reuses the x.example-host-absent / null-artifact
+    // checks against the selected_rpc path specifically: the historical bug
+    // coerced a null replacer return value into the *string* "null" via
+    // String.prototype.replace, silently emitting "https://x.example/null"
+    // instead of skipping the URL — these assertions catch a regression of
+    // that bug even though the array is expected to be empty either way.
+    const unresolvedSelectedConfig = JSON.stringify({
+      chains: [
+        {
+          name: 'Unresolved',
+          chain_id: 999,
+          rpc_urls: ['https://rpc.unresolved.example'],
+          selected_rpc: 'https://x.example/${MISSING_VAR}',
+        },
+      ],
+      variables: {},
+    });
+    const unresolvedSelectedResponse = runOp(plugin.entry, 'getSupportedChains', {
+      config: { 'chainz-config': unresolvedSelectedConfig },
+    });
+    const unresolvedChains = unresolvedSelectedResponse.data?.chains || [];
+    assert(
+      unresolvedSelectedResponse.success === true &&
+        Array.isArray(unresolvedSelectedResponse.data?.chains) &&
+        unresolvedChains.length === 0,
+      'chainz: a chain whose selected_rpc is un-interpolatable contributes nothing ([])',
+      unresolvedSelectedResponse
+    );
+    const unmatchedHostUrl = unresolvedChains.find((c) =>
+      c.url.includes('x.example')
+    );
+    assert(
+      !unmatchedHostUrl,
+      'chainz: an un-interpolatable selected_rpc never leaks its synthetic host (x.example absent)',
+      unmatchedHostUrl
+    );
+    const nullCoercedUrl = unresolvedChains.find((c) => c.url.includes('null'));
+    assert(
+      !nullCoercedUrl,
+      'chainz: an un-interpolatable selected_rpc never leaks a null-coerced placeholder',
+      nullCoercedUrl
     );
 
     // Verify getInfo configField is a file field (path is non-secret; only

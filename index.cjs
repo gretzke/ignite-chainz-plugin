@@ -115,55 +115,27 @@ function getSupportedChains(options) {
     }
 
     const chainName = chainEntry.name || `chain ${chainId}`;
-    const rpcUrls = Array.isArray(chainEntry.rpc_urls) ? chainEntry.rpc_urls : [];
     const selectedRpc = chainEntry.selected_rpc;
     const variables = config.variables || {};
 
-    // Collect all URLs (selected + remaining) with deduplication.
-    const urlSet = new Set();
-    const orderedUrls = [];
-
-    // Process selected_rpc first, if it exists.
-    if (selectedRpc && typeof selectedRpc === 'string') {
-      const interpolated = interpolateUrl(selectedRpc, variables);
-      if (interpolated !== null && interpolated.startsWith('https://')) {
-        orderedUrls.push({
-          url: interpolated,
-          label: `${chainName} (selected)`,
-          isSelected: true,
-        });
-        urlSet.add(interpolated);
-      }
+    // chainz configs mirror chainlist's full rpc_urls lists, which would
+    // otherwise flood the plugin-endpoints section with entries the user
+    // never chose. Only the chain's selected_rpc is ever reported;
+    // non-selected rpc_urls are ignored entirely.
+    if (typeof selectedRpc !== 'string') {
+      continue;
     }
-
-    // Process remaining rpc_urls.
-    for (const url of rpcUrls) {
-      if (typeof url !== 'string') continue;
-      const interpolated = interpolateUrl(url, variables);
-      // Skip if interpolation failed (unmatched variable) or not https.
-      if (interpolated === null || !interpolated.startsWith('https://')) {
-        continue;
-      }
-      // Skip if already added (dedup).
-      if (urlSet.has(interpolated)) {
-        continue;
-      }
-      orderedUrls.push({
-        url: interpolated,
-        label: chainName,
-        isSelected: false,
-      });
-      urlSet.add(interpolated);
+    const interpolated = interpolateUrl(selectedRpc, variables);
+    if (interpolated === null || !/^https?:\/\//.test(interpolated)) {
+      // Un-interpolatable (unmatched ${VAR}) or not http(s) — this chain
+      // contributes nothing.
+      continue;
     }
-
-    // Emit chains in order: selected first, then remaining.
-    for (const entry of orderedUrls) {
-      chains.push({
-        chainId,
-        url: entry.url,
-        label: entry.label,
-      });
-    }
+    chains.push({
+      chainId,
+      url: interpolated,
+      label: chainName,
+    });
   }
 
   return ok({ chains });
