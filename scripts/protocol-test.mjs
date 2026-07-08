@@ -22,6 +22,12 @@ const PLUGINS = [
     id: 'chainz',
     name: 'chainz',
     configFieldKey: 'chainz-config',
+    // chainz declares a `file` config field (a host path, plaintext), not a
+    // `secret` field (pasted-in contents) — the file's PATH is non-secret;
+    // only its CONTENTS are gated by the grant, at injection time in Ignite
+    // core, not by this plugin.
+    expectFieldType: 'file',
+    expectDefault: '~/.chainz.json',
     // chainz URLs are user-supplied and don't all carry a key (e.g. a bare
     // public RPC URL) — the strongest available check is that the
     // interpolated *selected* URL contains the configured variable value.
@@ -136,11 +142,35 @@ for (const plugin of PLUGINS) {
     info
   );
   const apiKeyField = (info.configFields || [])[0];
-  assert(
-    apiKeyField && apiKeyField.secret === true,
-    `${plugin.name}: getInfo configFields[0].secret === true`,
-    apiKeyField
-  );
+  // Generic per-plugin secret-scope check: most plugins in this suite
+  // declare a `secret: true` field; a plugin may instead declare
+  // `expectFieldType: 'file'` (chainz) — the PATH is non-secret, only the
+  // CONTENTS Ignite injects at runtime are grant-gated.
+  if (plugin.expectFieldType === 'file') {
+    assert(
+      apiKeyField && apiKeyField.type === 'file',
+      `${plugin.name}: getInfo configFields[0].type === 'file'`,
+      apiKeyField
+    );
+    assert(
+      apiKeyField && apiKeyField.secret !== true,
+      `${plugin.name}: getInfo configFields[0].secret is NOT true (file fields are non-secret)`,
+      apiKeyField
+    );
+    if (plugin.expectDefault !== undefined) {
+      assert(
+        apiKeyField && apiKeyField.default === plugin.expectDefault,
+        `${plugin.name}: getInfo configFields[0].default === '${plugin.expectDefault}'`,
+        apiKeyField
+      );
+    }
+  } else {
+    assert(
+      apiKeyField && apiKeyField.secret === true,
+      `${plugin.name}: getInfo configFields[0].secret === true`,
+      apiKeyField
+    );
+  }
   assert(
     apiKeyField && apiKeyField.key === plugin.configFieldKey,
     `${plugin.name}: getInfo configFields[0].key === '${plugin.configFieldKey}'`,
@@ -381,13 +411,16 @@ for (const plugin of PLUGINS) {
       noConfigResponse
     );
 
-    // Verify getInfo configField is secret
+    // Verify getInfo configField is a file field (path is non-secret; only
+    // its contents are grant-gated by Ignite core at injection time).
     const chainzApiKeyField = (info.configFields || [])[0];
     assert(
       chainzApiKeyField &&
         chainzApiKeyField.key === 'chainz-config' &&
-        chainzApiKeyField.secret === true,
-      'chainz: getInfo configFields[0] is secret chainz-config field',
+        chainzApiKeyField.type === 'file' &&
+        chainzApiKeyField.default === '~/.chainz.json' &&
+        chainzApiKeyField.secret !== true,
+      'chainz: getInfo configFields[0] is a file chainz-config field with the expected default',
       chainzApiKeyField
     );
   }

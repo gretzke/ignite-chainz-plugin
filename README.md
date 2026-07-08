@@ -13,31 +13,30 @@ chains UI.
 
 | Field | Key | Type | Required | Notes |
 | --- | --- | --- | --- | --- |
-| chainz config | `chainz-config` | string | yes | Secret — the contents of `~/.chainz.json`, stored in Ignite's encrypted vault, never written to disk by this plugin. |
+| chainz config file | `chainz-config` | file | yes | Path to your chainz config, defaulting to `~/.chainz.json`. The PATH itself is plaintext, non-secret config — visible and editable in Configure. Ignite reads the file at that path and provides its CONTENTS to the plugin at invocation time, gated by the same grant dimension as a secret field, since the file contains RPC/API keys. Nothing is stored in Ignite's vault. |
 
-Once the config is pasted and the plugin is granted access to the secret,
-endpoints appear for every chain defined in the configuration file.
+Once the plugin is granted file-access and the path (or its default) points
+at a valid chainz config, endpoints appear for every chain defined in the
+configuration file.
 
 ## Setup
 
-### 1. Prepare your chainz config
+### 1. Confirm your chainz config location
 
-Copy the contents of `~/.chainz.json` to your clipboard:
-
-```bash
-pbcopy < ~/.chainz.json
-```
+By default the plugin points at `~/.chainz.json`. If your config lives
+elsewhere, note the path — you'll set it in step 2.
 
 ### 2. Configure the plugin in Ignite
 
 - Settings → Plugins → Configure `chainz`
-- Paste the clipboard contents into the "chainz config" secret field
-- Click Save
+- The "chainz config file" field shows the default path (`~/.chainz.json`).
+  Leave it as-is, or enter a different path and click Save.
 
 ### 3. Grant permissions
 
 When prompted (or via Settings → Permissions), grant the `chainz` plugin
-access to the secret scope. After granting, the RPC endpoints appear in
+access to the file-contents scope. After granting, Ignite reads the file at
+the configured path on each run and the RPC endpoints appear in
 Settings → Chains → the RPC modal for any chain in your config.
 
 ## Configuration file format
@@ -85,23 +84,21 @@ framed by sentinels (framing is mandatory):
 Implemented operations:
 
 - `getInfo` — plugin metadata (`id: chainz`, `type: rpc-provider`,
-  `configFields` declaring the secret `chainz-config` field)
+  `configFields` declaring the `file` `chainz-config` field, defaulting to
+  `~/.chainz.json`)
 - `getSupportedChains` — reads `options.config['chainz-config']` as a JSON
-  string; with no config or malformed JSON, returns `{ chains: [] }`. With
-  a valid config, parses the chainz format and returns
-  `{ chains: [{ chainId, url, label }] }` for each interpolated URL.
+  string (the file's contents, injected by Ignite core — this plugin never
+  reads the file itself); with no config or malformed JSON, returns
+  `{ chains: [] }`. With a valid config, parses the chainz format and
+  returns `{ chains: [{ chainId, url, label }] }` for each interpolated URL.
 
 ## Permissions
 
-None — this plugin declares no permission requests. It reads the config
-Ignite injects via `options.config` and does not touch the workspace,
-filesystem, or network.
-
-## Future: file-picker config type
-
-Currently, the config is pasted as text into a secret field. A future Ignite
-version may add a file-picker config type, which would allow selecting
-`~/.chainz.json` directly without copy-pasting.
+None declared via `permissions` — this plugin declares no `hostWrite`/`net`
+permission requests, and does not touch the workspace or network itself.
+It does declare a `file` config field, which requires the file-contents
+grant (Settings → Permissions) before Ignite will read `chainz-config` and
+inject its contents via `options.config`.
 
 ## Development
 

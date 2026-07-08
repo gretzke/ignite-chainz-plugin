@@ -11,11 +11,13 @@
 //   - Everything else on stdout is streamed into user-visible job logs
 //     (the sentinel block is filtered out).
 //
-// This plugin reads a user-supplied chainz configuration file (containing
-// RPC URLs and API keys) from the encrypted vault and exposes those RPC
-// endpoints to Ignite. The key itself never touches disk here — Ignite
-// resolves it from the encrypted vault and passes it in on stdin as
-// `options.config['chainz-config']`.
+// This plugin declares a `file` config field pointing at a user's chainz
+// configuration file (RPC URLs and API keys) on the host, defaulting to
+// ~/.chainz.json. The PATH is plaintext, non-secret config, editable in
+// Configure; Ignite reads the file at that path and passes its CONTENTS in
+// on stdin as `options.config['chainz-config']`, gated by the same
+// secret-scope grant dimension as a `secret` field — this plugin never
+// reads the file itself and never sees the path outside what Ignite injects.
 
 const fs = require('fs');
 
@@ -34,12 +36,12 @@ const META = {
   configFields: [
     {
       key: 'chainz-config',
-      label: 'chainz config (paste ~/.chainz.json)',
-      type: 'string',
-      secret: true,
+      label: 'chainz config file',
+      type: 'file',
+      default: '~/.chainz.json',
       required: true,
       description:
-        'Contents of your ~/.chainz.json. It contains RPC keys and API keys, so it is stored in the encrypted vault.',
+        'Path to your chainz config. Ignite reads the file and provides its contents to the plugin — requires the file-access grant since the file contains RPC/API keys.',
     },
   ],
 };
