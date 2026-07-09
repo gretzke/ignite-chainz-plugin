@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Standalone protocol conformance test for the chainz Ignite plugin.
 //
-// No test framework: the plugin is a dependency-free CLI program, so a
-// plain node script keeps the test suite dependency-free too. Run with:
+// No test framework: a plain node script exercises the framed CLI protocol.
+// Run with:
 //
 //   node scripts/protocol-test.mjs
 
@@ -22,6 +22,7 @@ const PLUGINS = [
     id: 'chainz',
     name: 'chainz',
     configFieldKey: 'chainz-config',
+    types: ['rpc-provider', 'signer-provider'],
     // chainz declares a `file` config field (a host path, plaintext), not a
     // `secret` field (pasted-in contents) — the file's PATH is non-secret;
     // only its CONTENTS are gated by the grant, at injection time in Ignite
@@ -130,8 +131,9 @@ for (const plugin of PLUGINS) {
     info
   );
   assert(
-    info.type === 'rpc-provider',
-    `${plugin.name}: getInfo type === 'rpc-provider'`,
+    Array.isArray(info.types) &&
+      plugin.types.every((type) => info.types.includes(type)),
+    `${plugin.name}: getInfo types include '${plugin.types.join("', '")}'`,
     info
   );
   assert(

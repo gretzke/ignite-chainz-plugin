@@ -20,6 +20,7 @@
 // reads the file itself and never sees the path outside what Ignite injects.
 
 const fs = require('fs');
+const { privateKeyToAccount } = require('viem/accounts');
 
 // Result framing sentinels (mirrors @ignite/plugin-types utils/protocol).
 const RESULT_BEGIN = '<<<IGNITE_RESULT_BEGIN>>>';
@@ -28,7 +29,7 @@ const RESULT_END = '<<<IGNITE_RESULT_END>>>';
 const PLUGIN_VERSION = '0.1.0';
 const META = {
   id: 'chainz',
-  type: 'rpc-provider',
+  types: ['rpc-provider', 'signer-provider'],
   name: 'chainz',
   version: PLUGIN_VERSION,
   baseImage: `ignite/installed_chainz:${PLUGIN_VERSION}`,
@@ -61,6 +62,28 @@ function getInfo() {
   return ok(META);
 }
 
+function getConfigString(options) {
+  return options &&
+    options.config &&
+    typeof options.config['chainz-config'] === 'string'
+    ? options.config['chainz-config'].trim()
+    : '';
+}
+
+function parseChainzConfig(options) {
+  const configStr = getConfigString(options);
+  if (!configStr) {
+    return null;
+  }
+
+  try {
+    const config = JSON.parse(configStr);
+    return config && typeof config === 'object' ? config : null;
+  } catch {
+    return null;
+  }
+}
+
 // Returns the interpolated URL, or null when any ${VAR} has no matching
 // variable — such URLs must be skipped entirely, never emitted.
 function interpolateUrl(url, variables) {
@@ -77,24 +100,12 @@ function interpolateUrl(url, variables) {
 }
 
 function getSupportedChains(options) {
-  const configStr =
-    options && options.config && typeof options.config['chainz-config'] === 'string'
-      ? options.config['chainz-config'].trim()
-      : '';
+  const config = parseChainzConfig(options);
 
-  if (!configStr) {
-    // No config contents at all — the user hasn't pointed this at a real
-    // file yet. null tells Ignite "needs configuration", distinct from a
-    // well-formed config that legitimately has nothing usable.
-    return ok({ chains: null });
-  }
-
-  let config;
-  try {
-    config = JSON.parse(configStr);
-  } catch {
-    // Malformed JSON also means "fix your configuration" — same signal as
-    // missing contents, never an error response.
+  if (!config) {
+    // No config contents, or malformed JSON — the user hasn't pointed this
+    // at a usable file yet. null tells Ignite "needs configuration",
+    // distinct from a well-formed config that legitimately has nothing usable.
     return ok({ chains: null });
   }
 
@@ -141,6 +152,100 @@ function getSupportedChains(options) {
   return ok({ chains });
 }
 
+function normalizeKey(privateKey) {
+  if (typeof privateKey !== 'string') {
+    return null;
+  }
+  const trimmed = privateKey.trim();
+  const hex = trimmed.startsWith('0x') ? trimmed : `0x${trimmed}`;
+  return /^0x[0-9a-fA-F]{64}$/.test(hex) ? hex : null;
+}
+
+function logUnsupportedKeyType(type, keyName) {
+  process.stderr.write(`unsupported key type ${String(type)} for key ${keyName}\n`);
+}
+
+function getUsablePrivateKey(keys, keyName, logInvalid) {
+  const key = keys[keyName];
+  if (!key || typeof key !== 'object' || key.type !== 'PrivateKey') {
+    if (logInvalid && key && typeof key === 'object') {
+      logUnsupportedKeyType(key.type, keyName);
+    }
+    return null;
+  }
+
+  const normalized = normalizeKey(key.value);
+  if (!normalized) {
+    if (logInvalid) {
+      logUnsupportedKeyType(key.type, keyName);
+    }
+    return null;
+  }
+
+  return normalized;
+}
+
+function getAccounts(options) {
+  const config = parseChainzConfig(options);
+  if (!config || !config.keys || typeof config.keys !== 'object' || Array.isArray(config.keys)) {
+    return ok({ accounts: null });
+  }
+
+  const accounts = [];
+  for (const keyName of Object.keys(config.keys)) {
+    const key = config.keys[keyName];
+    if (!key || typeof key !== 'object' || key.type !== 'PrivateKey') {
+      logUnsupportedKeyType(key && typeof key === 'object' ? key.type : undefined, keyName);
+      continue;
+    }
+
+    const privateKey = getUsablePrivateKey(config.keys, keyName, true);
+    if (!privateKey) {
+      continue;
+    }
+
+    accounts.push({
+      id: keyName,
+      address: privateKeyToAccount(privateKey).address,
+      label: keyName,
+      capability: 'sign-only',
+    });
+  }
+
+  return ok({ accounts });
+}
+
+async function signTransaction(options) {
+  const config = parseChainzConfig(options);
+  const keys =
+    config && config.keys && typeof config.keys === 'object' && !Array.isArray(config.keys)
+      ? config.keys
+      : {};
+  const accountId = String(options && options.accountId);
+  const privateKey = getUsablePrivateKey(keys, accountId, false);
+  if (!privateKey) {
+    return fail(
+      'ACCOUNT_NOT_FOUND',
+      `No usable key for account ${accountId}`
+    );
+  }
+
+  const tx = options.tx;
+  const rawTransaction = await privateKeyToAccount(privateKey).signTransaction({
+    chainId: tx.chainId,
+    to: tx.to ?? undefined,
+    data: tx.data,
+    value: BigInt(tx.value),
+    nonce: tx.nonce,
+    gas: BigInt(tx.gas),
+    maxFeePerGas: BigInt(tx.maxFeePerGas),
+    maxPriorityFeePerGas: BigInt(tx.maxPriorityFeePerGas),
+    type: 'eip1559',
+  });
+
+  return ok({ rawTransaction });
+}
+
 // --- CLI runner ---
 
 function readOptions() {
@@ -161,6 +266,8 @@ function readOptions() {
 const OPERATIONS = {
   getInfo,
   getSupportedChains,
+  getAccounts,
+  signTransaction,
 };
 
 async function main() {
@@ -188,4 +295,8 @@ async function main() {
   );
 }
 
-main();
+if (require.main === module) {
+  main();
+}
+
+module.exports = OPERATIONS;

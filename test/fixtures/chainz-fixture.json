@@ -1,0 +1,32 @@
+{
+  "chains": [
+    {
+      "name": "Anvil",
+      "chain_id": 31337,
+      "rpc_urls": [
+        "http://127.0.0.1:8545/${ANVIL_RPC_TOKEN}"
+      ],
+      "selected_rpc": "http://127.0.0.1:8545/${ANVIL_RPC_TOKEN}"
+    }
+  ],
+  "variables": {
+    "ANVIL_RPC_TOKEN": "fixture"
+  },
+  "keys": {
+    "anvil-account-5": {
+      "name": "anvil-account-5",
+      "type": "PrivateKey",
+      "value": "5ccbca0a3a9d7ebd2e04d64a324c11a93b1758b1534a9d26b6fb56011656a562"
+    },
+    "anvil-account-6": {
+      "name": "anvil-account-6",
+      "type": "PrivateKey",
+      "value": "0x614cb2f7ac0e447bafeb1aef27d4806fc6dbcae12de6713d20ce6f1127b8ed10"
+    },
+    "vault-key": {
+      "name": "vault-key",
+      "type": "EncryptedKey",
+      "value": "unsupported-fixture-value"
+    }
+  }
+}

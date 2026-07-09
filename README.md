@@ -1,7 +1,12 @@
 # ignite-chainz-plugin
 
-A third-party [Ignite](https://github.com/gretzke/ignite) RPC-provider plugin
-for [chainz](https://github.com/marktoda/chainz).
+A third-party [Ignite](https://github.com/gretzke/ignite) plugin for
+[chainz](https://github.com/marktoda/chainz). It provides two Ignite
+surfaces from one container entrypoint:
+
+- `rpc-provider` — exposes selected RPC endpoints from the chainz config.
+- `signer-provider` — exposes chainz `PrivateKey` entries as sign-only
+  accounts.
 
 The plugin reads a chainz configuration file containing RPC endpoints and API
 keys, then exposes each chain's *selected* RPC endpoint as an RPC option in
@@ -10,6 +15,14 @@ one URL the user actually picked is reported, not the whole list. It has no
 other side effects: no filesystem writes, no outbound network calls of its
 own — it just parses and interpolates the chainz config format onto Ignite's
 chains UI.
+
+For signing, the plugin reads the same injected config contents and supports
+only keys shaped as `{ "type": "PrivateKey", "value": "<64 hex chars>" }`.
+Private key values may include or omit `0x`. The signer surface derives
+accounts locally and signs EIP-1559 transactions without network access.
+Unsupported chainz key variants such as `EncryptedKey`, `OnePassword`, and
+`Keyring` are skipped with a stderr note naming only the key type and key
+name; key values are never logged.
 
 ## Configuration
 
@@ -62,6 +75,13 @@ The chainz config file (`~/.chainz.json`) is expected to have this shape:
   "variables": {
     "INFURA_API_KEY": "your_key_here",
     "ALCHEMY_API_KEY": "another_key"
+  },
+  "keys": {
+    "deployer": {
+      "name": "deployer",
+      "type": "PrivateKey",
+      "value": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    }
   }
 }
 ```
@@ -78,6 +98,9 @@ The chainz config file (`~/.chainz.json`) is expected to have this shape:
   skipped, not an error).
 - The reported entry is labeled with the chain's `name` (or `chain
   <chain_id>` if `name` is absent).
+- `keys` — object mapping key names to chainz key entries. Only `PrivateKey`
+  entries are exposed to Ignite as sign-only signer accounts. The account
+  `id` and `label` are the key name from this object.
 
 ## Protocol
 
@@ -91,9 +114,9 @@ framed by sentinels (framing is mandatory):
 
 Implemented operations:
 
-- `getInfo` — plugin metadata (`id: chainz`, `type: rpc-provider`,
-  `configFields` declaring the `file` `chainz-config` field, defaulting to
-  `~/.chainz.json`)
+- `getInfo` — plugin metadata (`id: chainz`, `types:
+  ["rpc-provider","signer-provider"]`, `configFields` declaring the `file`
+  `chainz-config` field, defaulting to `~/.chainz.json`)
 - `getSupportedChains` — reads `options.config['chainz-config']` as a JSON
   string (the file's contents, injected by Ignite core — this plugin never
   reads the file itself). With no config contents or malformed JSON, returns
@@ -106,6 +129,14 @@ Implemented operations:
   problem. With a valid config, parses the chainz format and returns
   `{ chains: [{ chainId, url, label }] }` with one entry per chain whose
   `selected_rpc` interpolated successfully to an http(s) URL.
+- `getAccounts` — reads `options.config['chainz-config']`, derives addresses
+  for usable `PrivateKey` entries, and returns `{ accounts: [{ id, address,
+  label, capability: "sign-only" }] }`. Missing config, malformed JSON, or a
+  missing `keys` object returns `{ accounts: null }`; an empty `keys` object
+  returns `{ accounts: [] }`.
+- `signTransaction` — signs the provided EIP-1559 transaction for the named
+  key and returns `{ rawTransaction }`. Unknown or unusable keys return
+  `ACCOUNT_NOT_FOUND`.
 
 ## Permissions
 
@@ -117,7 +148,13 @@ inject its contents via `options.config`.
 
 ## Development
 
-Protocol conformance test (no dependencies, no Docker):
+Build and run the node:test suite against the bundled output:
+
+```bash
+npm test
+```
+
+Standalone framed-protocol smoke test:
 
 ```bash
 node scripts/protocol-test.mjs
