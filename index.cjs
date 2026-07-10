@@ -26,7 +26,7 @@ const { privateKeyToAccount } = require('viem/accounts');
 const RESULT_BEGIN = '<<<IGNITE_RESULT_BEGIN>>>';
 const RESULT_END = '<<<IGNITE_RESULT_END>>>';
 
-const PLUGIN_VERSION = '0.1.0';
+const PLUGIN_VERSION = '0.2.0';
 const META = {
   id: 'chainz',
   types: ['rpc-provider', 'signer-provider'],
